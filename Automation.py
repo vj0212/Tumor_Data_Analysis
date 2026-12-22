@@ -1,55 +1,36 @@
-import pandas as pd
-from sqlalchemy import create_engine, text
-from urllib.parse import quote_plus
+"""Optional CSV import. The default only validates the local file."""
+import argparse
 import subprocess
-import os
-from datetime import datetime
+from pathlib import Path
 
-# === CONFIGURATION ===
-db_user = 'VJ07'
-db_password = quote_plus('AV0212@MUJ')  # URL-encode for special characters
-db_host = 'localhost'
-db_port = 3306
-db_name = 'bio_pipeline'
-table_name = 'cleaned_biological_data'
-csv_path = r'C:\Users\jhavi\OneDrive\Desktop\Tumor_Data_Cleaned.csv'  # ✅ Adjust path
-dbt_project_path = r'C:/Users/jhavi/OneDrive/Desktop/bio_dbt_project'
+from data_source import CSV, TABLE, database, read_csv, split_data
 
-# === STEP 1: Load CSV ===
-try:
-    df = pd.read_csv(csv_path)
-    print(f"[INFO] Loaded CSV with {len(df)} rows and {len(df.columns)} columns.")
-except Exception as e:
-    print("[ERROR] Failed to load CSV:", e)
-    exit(1)
 
-# === STEP 2: Clean column names ===
-df.columns = [col.strip().replace(' ', '_').replace('-', '_') for col in df.columns]
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--csv", type=Path, default=CSV)
+    parser.add_argument("--mysql", action="store_true", help="Load into a local MySQL table")
+    parser.add_argument("--replace", action="store_true", help="Replace the existing table")
+    parser.add_argument("--dbt-project", type=Path, help="Optional external dbt project directory")
+    args = parser.parse_args()
+    if (args.replace or args.dbt_project) and not args.mysql:
+        parser.error("--replace and --dbt-project require --mysql")
+    if args.dbt_project and not (args.dbt_project / "dbt_project.yml").is_file():
+        parser.error("Missing dbt_project.yml")
+    frame = read_csv(args.csv)
+    split_data(frame)
+    print(f"Validated {len(frame)} rows, {frame['patient_id'].nunique()} distinct IDs.")
+    if not args.mysql:
+        return
+    engine = database()
+    try:
+        with engine.begin() as connection:
+            frame.to_sql(TABLE, connection, if_exists="replace" if args.replace else "fail", index=False)
+    finally:
+        engine.dispose()
+    if args.dbt_project:
+        subprocess.run(["dbt", "run"], cwd=args.dbt_project, check=True)
 
-# === STEP 3: Load into MySQL ===
-engine = create_engine(f"mysql+pymysql://{db_user}:{db_password}@{db_host}:{db_port}/{db_name}")
-try:
-    with engine.connect() as conn:
-        conn.execute(text("SELECT 1"))
-        df.to_sql(table_name, con=engine, if_exists='replace', index=False)
-        print(f"[INFO] Data loaded into MySQL table '{table_name}'")
-except Exception as e:
-    print("[ERROR] MySQL operation failed:", e)
-    exit(1)
 
-# === STEP 4: Run dbt ===
-try:
-    print("[INFO] Running dbt models...")
-    result = subprocess.run(["dbt", "run"], cwd=dbt_project_path, shell=True, capture_output=True, text=True)
-    print("[INFO] dbt output:")
-    print(result.stdout)
-    if result.returncode != 0:
-        print("[ERROR] dbt run failed with error:")
-        print(result.stderr)
-        exit(1)
-except Exception as e:
-    print("[ERROR] Failed to run dbt:", e)
-    exit(1)
-
-# === STEP 5: Log Completion ===
-print(f"[SUCCESS] Pipeline completed at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+if __name__ == "__main__":
+    main()

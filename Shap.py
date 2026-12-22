@@ -1,3 +1,4 @@
+from data_source import OUT, FEATURES
 import joblib
 import shap
 import matplotlib.pyplot as plt
@@ -5,19 +6,16 @@ import numpy as np
 import pandas as pd
 
 # === Load trained model and data ===
-model = joblib.load("best_model_tuned.joblib")
-X_test = joblib.load("X_test.joblib")
-X_train = joblib.load("X_train.joblib")
+model = joblib.load(OUT / "best_model_tuned.joblib")
+X_test = joblib.load(OUT / "X_test.joblib")
+X_train = joblib.load(OUT / "X_train.joblib")
 
 # Define feature names based on original preprocessing order
-feature_names = ['gene_A_zscore', 'gene_B_expr', 'gene_C_expr_cleaned', 'tumor_size_imputed', 'age']
+feature_names = FEATURES
 
 # Ensure X_test and X_train are converted to DataFrames with the correct feature names
 X_test_df = pd.DataFrame(X_test, columns=feature_names)
 X_train_df = pd.DataFrame(X_train, columns=feature_names)
-
-# Print first few rows to verify
-print("X_test_df head:\n", X_test_df.head())
 
 # === Create SHAP explainer using X_train as background ===
 explainer = shap.Explainer(model, X_train_df)

@@ -1,68 +1,36 @@
+"""Tune the separate logistic regression example within development folds."""
 import joblib
 import pandas as pd
-import numpy as np
-from sklearn.linear_model import LogisticRegression
 from sklearn.inspection import permutation_importance
-from sklearn.model_selection import GridSearchCV
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold
+from sklearn.pipeline import Pipeline
 
-# === Load saved objects ===
-X_train = joblib.load("X_train.joblib")
-y_train = joblib.load("y_train.joblib")
-X_test = joblib.load("X_test.joblib")
-y_test = joblib.load("y_test.joblib")
-preprocessor = joblib.load("model_preprocessor.joblib")
+from Data_PreProcessing import transformer
+from data_source import OUT
 
-print("[INFO] Loaded training and testing data.")
 
-# === Step 1: Baseline Logistic Regression ===
-base_model = LogisticRegression(max_iter=1000, random_state=42)
-base_model.fit(X_train, y_train)
-base_auc = roc_auc_score(y_test, base_model.predict_proba(X_test)[:, 1])
-print(f"[BASELINE] ROC AUC: {base_auc:.4f}")
+def main():
+    x, y, groups = joblib.load(OUT / "development.joblib")
+    estimator = Pipeline([("prep", transformer()), ("model", LogisticRegression(max_iter=1000, random_state=42))])
+    grid = GridSearchCV(estimator, {"model__C": [.01, .1, 1., 10., 100.],
+                                    "model__solver": ["liblinear", "lbfgs"]},
+                        cv=StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42),
+                        scoring="roc_auc", error_score="raise")
+    grid.fit(x, y, groups=groups)
+    fit = grid.best_estimator_
+    print("Development choice", grid.best_params_, round(grid.best_score_, 4))
+    perm = permutation_importance(fit, x, y, scoring="roc_auc", n_repeats=30, random_state=42)
+    print("Development permutation importance")
+    print(pd.Series(perm.importances_mean, index=x.columns).sort_values(ascending=False))
+    model = fit.named_steps["model"]
+    test = joblib.load(OUT / "X_test.joblib")
+    labels = joblib.load(OUT / "y_test.joblib")
+    print(f"Logistic example | holdout AUC {roc_auc_score(labels, model.predict_proba(test)[:, 1]):.4f}")
+    joblib.dump(fit, OUT / "logistic_pipeline.joblib")
+    joblib.dump(model, OUT / "best_model_tuned.joblib")
 
-# === Step 2: Permutation Feature Importance ===
-print("\n🔍 Performing permutation feature importance...")
-feature_names = preprocessor.transformers_[0][2]  # ColumnTransformer -> 'num' -> columns
-perm_result = permutation_importance(base_model, X_train, y_train, scoring='roc_auc', n_repeats=30, random_state=42)
 
-importances_df = pd.DataFrame({
-    'Feature': feature_names,
-    'Importance_Mean': perm_result['importances_mean'],
-    'Importance_Std': perm_result['importances_std']
-}).sort_values(by='Importance_Mean', ascending=False)
-
-print("\n📊 Permutation Importance:")
-print(importances_df)
-
-# OPTIONAL: You could drop features with Importance_Mean < threshold if needed
-
-# === Step 3: Hyperparameter Tuning using GridSearchCV ===
-print("\n🎯 Running GridSearchCV on Logistic Regression...")
-
-param_grid = {
-    'C': [0.01, 0.1, 1.0, 10.0, 100.0],
-    'solver': ['liblinear', 'lbfgs'],
-    'penalty': ['l2']
-}
-
-grid_search = GridSearchCV(
-    estimator=LogisticRegression(max_iter=1000, random_state=42),
-    param_grid=param_grid,
-    cv=5,
-    scoring='roc_auc',
-    n_jobs=-1
-)
-
-grid_search.fit(X_train, y_train)
-
-# === Best Model & Evaluation ===
-best_model = grid_search.best_estimator_
-best_auc = roc_auc_score(y_test, best_model.predict_proba(X_test)[:, 1])
-
-print(f"\n✅ Best Hyperparameters: {grid_search.best_params_}")
-print(f"🎯 ROC AUC after tuning: {best_auc:.4f}")
-
-# === Save the tuned model ===
-joblib.dump(best_model, "best_model_tuned.joblib")
-print("💾 Saved best tuned model as 'best_model_tuned.joblib'")
+if __name__ == "__main__":
+    main()
