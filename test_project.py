@@ -27,6 +27,12 @@ class DatasetTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             split_data(frame)
 
+    def test_mysql_requires_external_credentials(self):
+        from data_source import database
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaisesRegex(ValueError, "MYSQL_PASSWORD"):
+                database()
+
     def test_default_import_stays_local(self):
         import Automation
         with patch("sys.argv", ["Automation.py"]), patch("Automation.database") as db:

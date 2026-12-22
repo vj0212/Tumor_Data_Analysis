@@ -1,0 +1,57 @@
+name: Rebuild and exercise the local label explorer
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Use the reference package versions
+        run: |
+          python -m pip install -r requirements.txt -c reference-versions.txt
+          python -m pip check
+      - name: Check group separation, import defaults and held-out predictions
+        run: |
+          python -m unittest -v test_project
+          python Automation.py
+          python Data_PreProcessing.py
+          python Training_And_Evaluation.py
+          python Tune_Features.py
+          python check_predictions.py
+      - name: Check model explanations and the local UI with synthetic input
+        env:
+          STREAMLIT_BROWSER_GATHER_USAGE_STATS: 'false'
+        run: |
+          python -m pip install -c reference-versions.txt streamlit shap matplotlib
+          python -m pip check
+          python Shap.py
+          python - <<'PY'
+          from streamlit.testing.v1 import AppTest
+          app = AppTest.from_file("UI.py", default_timeout=45).run()
+          assert not app.exception and not app.error
+          app.button[0].click().run()
+          assert not app.exception and not app.error
+          assert len(app.success) == 1 and "Class 1 score" in app.success[0].value
+          app.radio[0].set_value("Upload CSV").run()
+          assert not app.exception and not app.error
+          print("Both input modes opened and the synthetic example returned a score.")
+          PY

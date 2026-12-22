@@ -25,15 +25,16 @@ The development winner scored **0.7865 ROC AUC** on the 1,002 reserved rows. At 
 Use Python 3.12 in a fresh virtual environment. The local path reads [the included CSV](Tumor_Data_Cleaned.csv). No database credentials are needed.
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c reference-versions.txt
 python -m unittest -v test_project
 python Automation.py
 python Data_PreProcessing.py
 python Training_And_Evaluation.py
 python Tune_Features.py
+python check_predictions.py
 ```
 
-The last three commands create local files in `artifacts/`. The older Joblib snapshots in the repository root are historical. Current scripts use only your local build. Only load serialized objects you generated or trust.
+The preparation, comparison and tuning scripts create local files in `artifacts/`. The older Joblib snapshots in the repository root are historical. Current scripts use only your local build. Only load serialized objects you generated or trust.
 
 | Optional path | How to use it |
 | --- | --- |
@@ -48,3 +49,5 @@ The last three commands create local files in `artifacts/`. The older Joblib sna
 ## Reproducibility
 
 The example results used Python 3.12, pandas 2.2.3, NumPy 2.3.5 and scikit-learn 1.8.0 with split seed 42. [Tests](test_project.py) check the record counts, label handling, disjoint groups, numeric transformations and local-only default.
+
+Run [check_predictions.py](check_predictions.py) after training to compare the held-out confusion counts and ranking score with the report. It also checks that the full pipeline used by Streamlit agrees with the tuned classifier on the same transformed rows. [Automated checks](.github/workflows/checks.yml) rebuild from CSV, exercise SHAP and open both UI modes without a database connection.

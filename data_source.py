@@ -13,10 +13,10 @@ TARGET = "High_Risk_Flag"
 
 
 def database():
-    from sqlalchemy import URL, create_engine
-
     if not all(os.getenv(key) for key in ("MYSQL_USER", "MYSQL_PASSWORD")):
         raise ValueError("Set MYSQL_USER and MYSQL_PASSWORD for the optional database path.")
+    from sqlalchemy import URL, create_engine
+
     url = URL.create(
         "mysql+pymysql", username=os.environ["MYSQL_USER"], password=os.environ["MYSQL_PASSWORD"],
         host=os.getenv("MYSQL_HOST", "localhost"), port=int(os.getenv("MYSQL_PORT", "3306")),
